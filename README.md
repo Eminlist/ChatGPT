@@ -1,23 +1,22 @@
 # Bakcell Number Finder
 
-Android application for searching number lists stored in the public GitHub repository `Eminlist/Bakcell`.
+Android app for searching JSON number files in the private `Eminlist/Bakcell` repository.
 
-## Current app features
-- Loads JSON files under `Number/` from the repository's `main` branch.
-- Reads string arrays and objects containing `number`, `phone`, or `msisdn`.
-- Infers category and price from the JSON filename; `Simple` defaults to 3 AZN.
-- Searches digit sequences from 2 digits, or searches by digit composition (order-independent).
-- Removes duplicate numbers from results.
-- Sorts by price ascending/descending or number.
-- Adds results progressively while scrolling.
-- Lets the user mark a number as sold locally on that device (stored in app preferences).
-- Opens the official Bakcell number-sale page for manual availability verification.
+## GitHub sign-in
+On first launch, create a fine-grained personal access token in GitHub and enter it directly in the app. Select only the `Bakcell` repository and grant **Contents: Read-only** access. The app encrypts the token on-device using Android Keystore (AES-GCM); it is not embedded in the APK and must never be sent in chat.
 
-## Important limitations
-- Search results are database matches, **not proof of current availability**. The app does not bypass or automate Bakcell's website. Users must verify availability on Bakcell's official page.
-- Marking a number as sold currently hides it only on that device. It does not delete the number from GitHub. Remote deletion needs a secure authenticated backend; a GitHub token must never be embedded in an APK.
-- The app reads the public `Eminlist/Bakcell` repository anonymously. If it is private, GitHub will deny access.
-- Only JSON files under `Number/` are currently imported. Other folders are not included.
+## Features
+- Reads JSON files under `Number/` from the `main` branch.
+- Searches number fragments (2+ digits) and digit composition.
+- Deduplicates results, infers category/price from filenames, sorts, and progressively renders results.
+- Keeps locally marked sold numbers hidden on that device.
+- Opens Bakcell's official number-sale page for manual availability checks.
+
+## Limitations
+- A matching database entry is not proof that Bakcell currently offers the number.
+- Sold marking is currently local-only; it does not delete entries from the GitHub repository.
+- Automated live availability verification is not implemented.
+- The token currently needs read-only Contents permission for loading the private repository.
 
 ## Build
-A push to `main` or a manual workflow run triggers **Build Android APK**. The workflow compiles `app-debug.apk` and uploads it as the `Bakcell-Number-Finder-debug` artifact.
+Pushes to `main` trigger the **Build Android APK** GitHub Actions workflow. Download the `Bakcell-Number-Finder-debug` artifact after a successful run.
