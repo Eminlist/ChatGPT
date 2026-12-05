@@ -1,22 +1,23 @@
-# Bakcell Number Finder (Android)
+# Bakcell Number Finder
 
-Android app for searching the JSON number collection maintained in `Eminlist/Bakcell`.
+Android application for searching number lists stored in the public GitHub repository `Eminlist/Bakcell`.
 
-## Build APK
-Every push to `main`, or a manual run from **Actions → Build Android APK → Run workflow**, builds a debug APK. Download the artifact named `Bakcell-Number-Finder-debug` from the completed run.
+## Current app features
+- Loads JSON files under `Number/` from the repository's `main` branch.
+- Reads string arrays and objects containing `number`, `phone`, or `msisdn`.
+- Infers category and price from the JSON filename; `Simple` defaults to 3 AZN.
+- Searches digit sequences from 2 digits, or searches by digit composition (order-independent).
+- Removes duplicate numbers from results.
+- Sorts by price ascending/descending or number.
+- Adds results progressively while scrolling.
+- Lets the user mark a number as sold locally on that device (stored in app preferences).
+- Opens the official Bakcell number-sale page for manual availability verification.
 
-## MVP features
-- Search by a digit sequence (2+ digits), regardless of its position.
-- Optional digit-composition search (same digit counts, order independent).
-- Category and price are inferred from the JSON filename; Simple numbers default to 3 AZN.
-- Results are read from the database only; the app does not invent numbers.
-- Opens the official Bakcell number-sale page for a manual availability check.
+## Important limitations
+- Search results are database matches, **not proof of current availability**. The app does not bypass or automate Bakcell's website. Users must verify availability on Bakcell's official page.
+- Marking a number as sold currently hides it only on that device. It does not delete the number from GitHub. Remote deletion needs a secure authenticated backend; a GitHub token must never be embedded in an APK.
+- The app reads the public `Eminlist/Bakcell` repository anonymously. If it is private, GitHub will deny access.
+- Only JSON files under `Number/` are currently imported. Other folders are not included.
 
-## Data access limitation
-The app currently reads `Eminlist/Bakcell` through GitHub's public API and raw file URLs. If that repository is private, the Android app cannot download its JSON anonymously and will show a data-access error. Never place a personal access token in the APK. A secure server-side endpoint or an intentionally public read-only data mirror is needed for private-source access.
-
-## Availability limitation
-A database match is not proof that Bakcell still offers the number. Automated live availability verification is not implemented yet; the app does not label matches as confirmed available.
-
-## Local build
-Requires JDK 17, Android SDK 35, Gradle 8.9: `gradle assembleDebug`.
+## Build
+A push to `main` or a manual workflow run triggers **Build Android APK**. The workflow compiles `app-debug.apk` and uploads it as the `Bakcell-Number-Finder-debug` artifact.
