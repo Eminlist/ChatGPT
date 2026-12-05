@@ -156,8 +156,12 @@ public class MainActivity extends Activity {
                     while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
                 }
                 JSONObject release = new JSONObject(output.toString("UTF-8"));
-                String tag = release.optString("tag_name", "");
-                String latestVersion = tag.startsWith("v") ? tag.substring(1) : tag;
+                // The release tag is intentionally the fixed string "latest".
+                // Read the actual semantic app version from the release body instead.
+                String releaseBody = release.optString("body", "");
+                java.util.regex.Matcher versionMatcher =
+                    java.util.regex.Pattern.compile("App version:\\s*([0-9]+(?:\\.[0-9]+)*)").matcher(releaseBody);
+                String latestVersion = versionMatcher.find() ? versionMatcher.group(1) : "";
                 String downloadUrl = "";
                 JSONArray assets = release.optJSONArray("assets");
                 if (assets != null) {
