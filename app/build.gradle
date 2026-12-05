@@ -1,5 +1,8 @@
 plugins { id 'com.android.application' }
 
+def buildCode = (project.findProperty('appVersionCode') ?: '1') as Integer
+def buildName = project.findProperty('appVersionName') ?: '1.0.0'
+
 android {
     namespace 'az.eminlist.bakcellfinder'
     compileSdk 35
@@ -7,7 +10,7 @@ android {
         applicationId 'az.eminlist.bakcellfinder'
         minSdk 23
         targetSdk 35
-        versionCode (project.findProperty('appVersionCode') ?: '1').toString().toInteger()
-        versionName (project.findProperty('appVersionName') ?: '1.0.0').toString()
+        versionCode buildCode
+        versionName buildName
     }
 }
