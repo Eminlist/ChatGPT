@@ -20,9 +20,17 @@ import java.io.*;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import android.util.Base64;
 
 public class MainActivity extends Activity {
     private static final String TREE_URL = "https://api.github.com/repos/Eminlist/Bakcell/git/trees/main?recursive=1";
+    private EditText tokenInput;
     private static final String BAKCELL_URL = "https://bakcell.com/number-sale?tab=esim";
     private static final int BG = Color.rgb(247,248,250), INK = Color.rgb(27,31,38), RED = Color.rgb(190,24,52);
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -73,6 +81,9 @@ public class MainActivity extends Activity {
         TextView brand = label("BAKCELL",25,RED,true); hero.addView(brand);
         hero.addView(label("NUMBER FINDER",12,Color.DKGRAY,true), lp(-1,-2,2));
         hero.addView(label("İstədiyin nömrə kombinasiyasını tap",15,INK,false),lp(-1,-2,10));
+        tokenInput = new EditText(this); tokenInput.setSingleLine(true); tokenInput.setTextSize(13); tokenInput.setHint("GitHub token (fine-grained)"); tokenInput.setInputType(129); tokenInput.setText(getSavedToken()); hero.addView(tokenInput,lp(-1,dp(48),12));
+        Button saveToken = new Button(this); saveToken.setText("GitHub girişini yadda saxla"); hero.addView(saveToken,lp(-1,-2,4));
+        saveToken.setOnClickListener(v->{ String t=tokenInput.getText().toString().trim(); if(t.isEmpty()){Toast.makeText(this,"GitHub token daxil et",Toast.LENGTH_SHORT).show();return;} try{saveTokenSecurely(t);Toast.makeText(this,"Token bu cihazda şifrələnərək saxlanıldı",Toast.LENGTH_LONG).show();loadDatabase();}catch(Exception e){Toast.makeText(this,"Token yadda saxlanmadı: "+e.getMessage(),Toast.LENGTH_LONG).show();} });
         status = label("Baza ilə əlaqə yaradılır…",12,Color.GRAY,false); hero.addView(status,lp(-1,-2,8));
 
         query = new EditText(this); query.setSingleLine(true); query.setTextSize(18); query.setTextColor(INK);
@@ -120,7 +131,9 @@ public class MainActivity extends Activity {
         status.setText("GitHub JSON bazası yüklənir…"); resultList.removeAllViews(); database.clear(); seen.clear();
         worker.execute(()->{
             try {
-                JSONObject tree = new JSONObject(readUrl(TREE_URL));
+                String token=getSavedToken();
+                if(token.isEmpty()) throw new IOException("Şəxsi Bakcell bazasına giriş üçün GitHub token daxil et.");
+                JSONObject tree = new JSONObject(readUrl(TREE_URL,token));
                 JSONArray entries = tree.getJSONArray("tree");
                 ArrayList<String> paths = new ArrayList<>();
                 for(int i=0;i<entries.length();i++){
@@ -130,7 +143,10 @@ public class MainActivity extends Activity {
                 Collections.sort(paths);
                 for(String path:paths) {
                     try {
-                        JSONArray arr = new JSONArray(readUrl("https://raw.githubusercontent.com/Eminlist/Bakcell/main/"+path));
+                        String contentUrl="https://api.github.com/repos/Eminlist/Bakcell/contents/"+Uri.encode(path,"/")+"?ref=main";
+                        JSONObject fileJson=new JSONObject(readUrl(contentUrl,token));
+                        String decoded=new String(Base64.decode(fileJson.getString("content").replaceAll("\\s",""),Base64.DEFAULT),"UTF-8");
+                        JSONArray arr = new JSONArray(decoded);
                         String file=path.substring(path.lastIndexOf('/')+1).replace(".json","");
                         String[] parts=file.split("_"); String category=parts[0]; int price=3;
                         if(!category.equalsIgnoreCase("Simple") && parts.length>1) {
@@ -166,15 +182,38 @@ public class MainActivity extends Activity {
         String d=digits(n); if(d.length()<5 || !seen.add(d)) return;
         database.add(new Item(n,category,price));
     }
-    private String readUrl(String address) throws Exception {
+    private String readUrl(String address,String token) throws Exception {
         HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();
         c.setConnectTimeout(18000); c.setReadTimeout(30000); c.setRequestProperty("User-Agent","BakcellNumberFinder/1.0");
         c.setRequestProperty("Accept","application/vnd.github+json, application/json");
+        if(token!=null&&!token.isEmpty()) c.setRequestProperty("Authorization","Bearer "+token);
         int code=c.getResponseCode(); InputStream in=code>=200&&code<300?c.getInputStream():c.getErrorStream();
         ByteArrayOutputStream out=new ByteArrayOutputStream();
         try(InputStream stream=in){byte[] b=new byte[8192];int n;while((n=stream.read(b))!=-1)out.write(b,0,n);}
         c.disconnect(); if(code<200||code>=300)throw new IOException("HTTP "+code);
         return out.toString("UTF-8");
+    }
+    private SecretKey getOrCreateKey() throws Exception {
+        java.security.KeyStore ks=java.security.KeyStore.getInstance("AndroidKeyStore"); ks.load(null);
+        if(ks.containsAlias("bakcell_github_token")) return ((SecretKey)ks.getKey("bakcell_github_token",null));
+        KeyGenerator kg=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
+        kg.init(new KeyGenParameterSpec.Builder("bakcell_github_token",KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setRandomizedEncryptionRequired(true).build());
+        return kg.generateKey();
+    }
+    private void saveTokenSecurely(String token) throws Exception {
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE,getOrCreateKey());
+        byte[] encrypted=c.doFinal(token.getBytes("UTF-8"));
+        String packed=Base64.encodeToString(c.getIV(),Base64.NO_WRAP)+":"+Base64.encodeToString(encrypted,Base64.NO_WRAP);
+        getPreferences(0).edit().putString("github_token_enc",packed).apply();
+    }
+    private String getSavedToken() {
+        try {
+            String packed=getPreferences(0).getString("github_token_enc","");
+            if(packed.isEmpty()) return "";
+            String[] p=packed.split(":",2); Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(Cipher.DECRYPT_MODE,getOrCreateKey(),new GCMParameterSpec(128,Base64.decode(p[0],Base64.DEFAULT)));
+            return new String(c.doFinal(Base64.decode(p[1],Base64.DEFAULT)),"UTF-8");
+        } catch(Exception e){return "";}
     }
     private static String digits(String s){return s==null?"":s.replaceAll("\\D","");}
     private String safeMessage(Exception e){String m=e.getMessage();return m==null?"naməlum xəta":m;}
