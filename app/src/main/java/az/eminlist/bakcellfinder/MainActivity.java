@@ -27,6 +27,8 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import android.util.Base64;
+import android.util.JsonReader;
+import android.util.JsonToken;
 
 public class MainActivity extends Activity {
     private static final String TREE_URL = "https://api.github.com/repos/Eminlist/Bakcell/git/trees/main?recursive=1";
@@ -229,37 +231,72 @@ public class MainActivity extends Activity {
                     if(p.startsWith("Number/") && p.toLowerCase(Locale.ROOT).endsWith(".json") && !p.toLowerCase(Locale.ROOT).contains("dublikat")) files.add(e);
                 }
                 Collections.sort(files,(a,b)->a.optString("path","").compareTo(b.optString("path","")));
-                int readableFiles=0;
+                int readableFiles=0, simpleFiles=0, simpleFailures=0;
                 for(JSONObject entry:files) {
                     String path=entry.optString("path","");
-                    String blobSha=entry.optString("sha","");
                     try {
-                        if(blobSha.isEmpty()) continue;
-                        // Contents API omits the content field for files larger than 1 MB.
-                        // Git Blobs API returns base64 content for these multi-megabyte JSON files.
-                        String blobUrl="https://api.github.com/repos/Eminlist/Bakcell/git/blobs/"+blobSha;
-                        JSONObject blob=new JSONObject(readUrl(blobUrl,token));
-                        String encoded=blob.getString("content").replaceAll("\\s","");
-                        String decoded=new String(Base64.decode(encoded,Base64.DEFAULT),"UTF-8");
-                        JSONArray arr = new JSONArray(decoded);
-                        String file=path.substring(path.lastIndexOf('/')+1).replace(".json","");
-                        String[] parts=file.split("_"); String category=parts[0]; int price=3;
-                        if(!category.equalsIgnoreCase("Simple") && parts.length>1) {
-                            try { price=Integer.parseInt(parts[parts.length-1].replaceAll("[^0-9]","")); } catch(Exception ignored){}
+                        String relative=path.substring("Number/".length());
+                        String file=relative.substring(relative.lastIndexOf('/')+1).replace(".json","");
+                        String category=relative.contains("/")?relative.substring(0,relative.indexOf('/')):(file.contains("_")?file.substring(0,file.lastIndexOf('_')):file);
+                        int price=3;
+                        if(!category.equalsIgnoreCase("Simple") && file.contains("_")) {
+                            try { price=Integer.parseInt(file.substring(file.lastIndexOf('_')+1).replaceAll("[^0-9]","")); } catch(Exception ignored){}
                         }
-                        collectJson(arr,category,price);
+                        readJsonFile(path,category,price);
                         readableFiles++;
+                        if(path.startsWith("Number/Simple/")) simpleFiles++;
                     } catch(Exception fileError) {
-                        // Continue loading other categories if one file is malformed or unavailable.
+                        if(path.startsWith("Number/Simple/")) simpleFailures++;
                     }
                 }
-                if(readableFiles==0) throw new IOException("Heç bir JSON faylı oxunmadı. İnterneti və GitHub API limitini yoxla.");
+                if(simpleFiles<3 || simpleFailures>0)
+                    throw new IOException("Əsas Simple bazasının 3 faylından hamısı oxunmadı (oxunan: "+simpleFiles+", xəta: "+simpleFailures+").");
+                if(readableFiles==0) throw new IOException("Heç bir JSON faylı oxunmadı.");
                 loaded=true;
-                runOnUiThread(()->{loading=false;status.setText("Baza yükləndi · "+database.size()+" unikal nömrə");applySearch();});
+                runOnUiThread(()->{loading=false;status.setText("Baza tam yükləndi · "+database.size()+" unikal nömrə · 3 əsas fayl yoxlanıldı");applySearch();});
             } catch(Exception ex) {
                 runOnUiThread(()->{loading=false;status.setText("Baza yüklənmədi: "+safeMessage(ex)+" · İnterneti və GitHub API limitini yoxla.");});
             }
         });
+    }
+
+    // Stream the raw JSON to avoid Base64 copies and huge in-memory JSON arrays.
+    private void readJsonFile(String path,String category,int price) throws Exception {
+        HttpURLConnection c=(HttpURLConnection)new URL("https://raw.githubusercontent.com/Eminlist/Bakcell/main/"+path).openConnection();
+        c.setConnectTimeout(20000); c.setReadTimeout(60000);
+        c.setRequestProperty("User-Agent","BakcellNumberFinder/1.0");
+        int code=c.getResponseCode();
+        if(code<200 || code>=300) { c.disconnect(); throw new IOException("HTTP "+code+" · "+path); }
+        try(JsonReader reader=new JsonReader(new InputStreamReader(c.getInputStream(),"UTF-8"))) {
+            reader.setLenient(true);
+            if(reader.peek()!=JsonToken.BEGIN_ARRAY) throw new IOException("JSON array deyil: "+path);
+            reader.beginArray();
+            while(reader.hasNext()) {
+                JsonToken token=reader.peek();
+                if(token==JsonToken.STRING) addNumber(reader.nextString(),category,price);
+                else if(token==JsonToken.BEGIN_OBJECT) readNumberObject(reader,category,price);
+                else reader.skipValue();
+            }
+            reader.endArray();
+        } finally { c.disconnect(); }
+    }
+
+    private void readNumberObject(JsonReader reader,String defaultCategory,int defaultPrice) throws Exception {
+        String number="", category=defaultCategory; int price=defaultPrice;
+        reader.beginObject();
+        while(reader.hasNext()) {
+            String name=reader.nextName();
+            if(name.equals("number") || name.equals("phone") || name.equals("msisdn")) number=reader.nextString();
+            else if(name.equals("category")) category=reader.nextString();
+            else if(name.equals("price")) price=reader.nextInt();
+            else if(name.equals("numbers") && reader.peek()==JsonToken.BEGIN_ARRAY) {
+                reader.beginArray();
+                while(reader.hasNext()) { if(reader.peek()==JsonToken.STRING) addNumber(reader.nextString(),category,price); else reader.skipValue(); }
+                reader.endArray();
+            } else reader.skipValue();
+        }
+        reader.endObject();
+        if(!number.isEmpty()) addNumber(number,category,price);
     }
 
     private void collectJson(JSONArray arr,String category,int price) {
