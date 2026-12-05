@@ -231,7 +231,7 @@ public class MainActivity extends Activity {
                     if(p.startsWith("Number/") && p.toLowerCase(Locale.ROOT).endsWith(".json") && !p.toLowerCase(Locale.ROOT).contains("dublikat")) files.add(e);
                 }
                 Collections.sort(files,(a,b)->a.optString("path","").compareTo(b.optString("path","")));
-                int readableFiles=0, simpleFiles=0, simpleFailures=0;
+                int readableFiles=0, simpleFiles=0, simpleFailures=0; String firstSimpleError="";
                 for(JSONObject entry:files) {
                     String path=entry.optString("path","");
                     try {
@@ -246,11 +246,11 @@ public class MainActivity extends Activity {
                         readableFiles++;
                         if(path.startsWith("Number/Simple/")) simpleFiles++;
                     } catch(Exception fileError) {
-                        if(path.startsWith("Number/Simple/")) simpleFailures++;
+                        if(path.startsWith("Number/Simple/")) { simpleFailures++; if(firstSimpleError.isEmpty()) firstSimpleError=path+" → "+fileError.getClass().getSimpleName()+": "+safeMessage(fileError); }
                     }
                 }
                 if(simpleFiles<3 || simpleFailures>0)
-                    throw new IOException("Əsas Simple bazasının 3 faylından hamısı oxunmadı (oxunan: "+simpleFiles+", xəta: "+simpleFailures+").");
+                    throw new IOException("Simple: oxunan "+simpleFiles+"/3, xəta "+simpleFailures+". İlk xəta: "+firstSimpleError);
                 if(readableFiles==0) throw new IOException("Heç bir JSON faylı oxunmadı.");
                 loaded=true;
                 runOnUiThread(()->{loading=false;status.setText("Baza tam yükləndi · "+database.size()+" unikal nömrə · 3 əsas fayl yoxlanıldı");applySearch();});
