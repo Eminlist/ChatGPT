@@ -78,7 +78,11 @@ public class MainActivity extends Activity {
 
         LinearLayout hero = new LinearLayout(this); hero.setOrientation(1); hero.setPadding(dp(18),dp(18),dp(18),dp(18));
         hero.setBackground(shape(Color.WHITE,18,Color.rgb(235,237,241))); root.addView(hero);
-        TextView brand = label("BAKCELL",25,RED,true); hero.addView(brand);
+        LinearLayout brandRow = new LinearLayout(this); brandRow.setOrientation(0); brandRow.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView brandIcon = new ImageView(this); brandIcon.setImageResource(R.drawable.bakcell_app_icon);
+        brandRow.addView(brandIcon,new LinearLayout.LayoutParams(dp(42),dp(42)));
+        TextView brand = label("bakcell",26,RED,true); LinearLayout.LayoutParams brandTextLp=new LinearLayout.LayoutParams(-2,-2); brandTextLp.leftMargin=dp(10); brandRow.addView(brand,brandTextLp);
+        hero.addView(brandRow);
         hero.addView(label("NUMBER FINDER",12,Color.DKGRAY,true), lp(-1,-2,2));
         hero.addView(label("İstədiyin nömrə kombinasiyasını tap",15,INK,false),lp(-1,-2,10));
         tokenInput = new EditText(this); tokenInput.setSingleLine(true); tokenInput.setTextSize(13); tokenInput.setHint("GitHub token (fine-grained)"); tokenInput.setInputType(129); tokenInput.setText(getSavedToken()); hero.addView(tokenInput,lp(-1,dp(48),12));
