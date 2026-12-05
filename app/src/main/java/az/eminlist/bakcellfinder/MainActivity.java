@@ -56,6 +56,10 @@ public class MainActivity extends Activity {
         sold.addAll(getPreferences(0).getStringSet("sold_numbers", new HashSet<String>()));
         buildUi();
         loadDatabase();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
         checkForUpdates();
     }
 
