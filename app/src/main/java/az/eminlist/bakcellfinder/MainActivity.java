@@ -162,7 +162,7 @@ public class MainActivity extends Activity {
                 loaded=true;
                 runOnUiThread(()->{loading=false;status.setText("Baza yükləndi · "+database.size()+" unikal nömrə");applySearch();});
             } catch(Exception ex) {
-                runOnUiThread(()->{loading=false;status.setText("Baza yüklənmədi: "+safeMessage(ex)+" · İnterneti və Bakcell repozitoriyasının açıq olduğunu yoxla.");});
+                runOnUiThread(()->{loading=false;status.setText("Baza yüklənmədi: "+safeMessage(ex)+" · İnterneti və GitHub giriş icazəsini yoxla.");});
             }
         });
     }
@@ -238,15 +238,15 @@ public class MainActivity extends Activity {
         if(sort==0)Collections.sort(filtered,(a,b)->Integer.compare(a.price,b.price));
         else if(sort==1)Collections.sort(filtered,(a,b)->Integer.compare(b.price,a.price));
         else Collections.sort(filtered,(a,b)->a.number.compareTo(b.number));
-        count.setText("Tapıldı: "+filtered.size()+" · Nəticələr hissə-hissə göstərilir");
+        count.setText(filtered.isEmpty() ? "Uyğun nömrə tapılmadı" : "Tapıldı: "+filtered.size()+" · Nəticələr hissə-hissə göstərilir");
         renderNext();
     }
     private boolean containsDigits(String number,String q) {
         int[] have=new int[10],need=new int[10];
-        for(char c:number.toCharArray())have[c-'0']++;
-        for(char c:q.toCharArray())need[c-'0']++;
-        for(int i=0;i<10;i++)if(need[i]>have[i])return false;
-        return true;
+        for(char ch:number.toCharArray()) if(ch>='0' && ch<='9') have[ch-'0']++;
+        for(char ch:q.toCharArray()) if(ch>='0' && ch<='9') need[ch-'0']++;
+        // Composition mode means exactly the same digits and counts, in any order.
+        return Arrays.equals(have,need);
     }
     private void renderNext() {
         if(rendered>=filtered.size())return;
