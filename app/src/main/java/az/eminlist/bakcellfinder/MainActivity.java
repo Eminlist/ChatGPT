@@ -2,55 +2,236 @@ package az.eminlist.bakcellfinder;
 
 import android.app.Activity;
 import android.os.Bundle;
-import android.graphics.Typeface;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
 import android.text.Editable;
 import android.text.TextWatcher;
-import android.content.Intent;
-import android.net.Uri;
+import org.json.*;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.io.BufferedReader;
-import java.io.InputStreamReader;
+import java.io.*;
 import java.util.*;
-import org.json.*;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity {
+    private static final String TREE_URL = "https://api.github.com/repos/Eminlist/Bakcell/git/trees/main?recursive=1";
+    private static final String BAKCELL_URL = "https://bakcell.com/number-sale?tab=esim";
+    private static final int BG = Color.rgb(247,248,250), INK = Color.rgb(27,31,38), RED = Color.rgb(190,24,52);
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ArrayList<Item> database = new ArrayList<>(), filtered = new ArrayList<>();
+    private final HashSet<String> seen = new HashSet<>(), sold = new HashSet<>();
     private EditText query;
-    private LinearLayout results;
-    private TextView status;
-    private final ArrayList<Item> all = new ArrayList<>();
-    private final HashSet<String> sold = new HashSet<>();
-    private boolean loaded = false;
-    private boolean composition = false;
-    private static final String API_TREE = "https://api.github.com/repos/Eminlist/Bakcell/git/trees/main?recursive=1";
-    private static class Item { String number, category; int price; Item(String n,String c,int p){number=n;category=c;price=p;} }
+    private LinearLayout resultList;
+    private TextView status, count;
+    private CheckBox composition;
+    private Spinner sortSpinner;
+    private ScrollView scroll;
+    private int rendered = 0;
+    private boolean loaded = false, loading = false;
 
-    @Override public void onCreate(Bundle b) { super.onCreate(b); buildUi(); loadData(); }
-    private int dp(float v){ return (int)(v*getResources().getDisplayMetrics().density+0.5f); }
-    private TextView text(String s,int size,int color,boolean bold){ TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);if(bold)t.setTypeface(null,Typeface.BOLD);return t; }
-    private void buildUi(){
-        ScrollView scroll=new ScrollView(this); LinearLayout root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(18),dp(22),dp(18),dp(18));root.setBackgroundColor(Color.rgb(247,248,250));scroll.addView(root);setContentView(scroll);
-        TextView title=text("BAKCELL",26,Color.rgb(180,20,45),true);root.addView(title);
-        root.addView(text("Nömrə axtarış sistemi",16,Color.DKGRAY,false));
-        query=new EditText(this);query.setSingleLine(true);query.setTextSize(18);query.setHint("Məsələn: 055, 316, 22 22");query.setInputType(2);LinearLayout.LayoutParams qp=new LinearLayout.LayoutParams(-1,dp(54));qp.topMargin=dp(18);root.addView(query,qp);
-        CheckBox mode=new CheckBox(this);mode.setText("Rəqəmlərin tərkibinə görə axtar (yerindən asılı deyil)");root.addView(mode);mode.setOnCheckedChangeListener((v,c)->{composition=c;search();});
-        status=text("Baza yoxlanılır...",13,Color.GRAY,false);root.addView(status);
-        results=new LinearLayout(this);results.setOrientation(1);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.topMargin=dp(12);root.addView(results,rp);
-        Button official=new Button(this);official.setText("Bakcell rəsmi nömrə səhifəsi");root.addView(official);official.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://bakcell.com/number-sale?tab=esim"))));
-        query.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){} public void onTextChanged(CharSequence s,int st,int before,int count){search();}public void afterTextChanged(Editable e){}});
+    static class Item {
+        final String number, category, key;
+        final int price;
+        Item(String n, String c, int p) { number=n; category=c; price=p; key=digits(n); }
     }
-    private void loadData(){ status.setText("GitHub bazası yoxlanılır..."); new Thread(()->{ try{
-        HttpURLConnection c=(HttpURLConnection)new URL(API_TREE).openConnection();c.setConnectTimeout(15000);c.setReadTimeout(20000);c.setRequestProperty("Accept","application/vnd.github+json");
-        if(c.getResponseCode()!=200) throw new Exception("GitHub bazasına giriş yoxdur (HTTP "+c.getResponseCode()+"). Bakcell repozitoriyası hazırda şəxsi ola bilər.");
-        StringBuilder sb=new StringBuilder();try(BufferedReader r=new BufferedReader(new InputStreamReader(c.getInputStream()))){String line;while((line=r.readLine())!=null)sb.append(line);} JSONObject tree=new JSONObject(sb.toString());JSONArray entries=tree.getJSONArray("tree");ArrayList<String> paths=new ArrayList<>();
-        for(int i=0;i<entries.length();i++){JSONObject e=entries.getJSONObject(i);String p=e.optString("path");if(p.startsWith("Number/")&&p.endsWith(".json")&&!p.endsWith("Dublikat.json"))paths.add(p);}
-        for(String path:paths){String raw="https://raw.githubusercontent.com/Eminlist/Bakcell/main/"+path;HttpURLConnection fc=(HttpURLConnection)new URL(raw).openConnection();fc.setConnectTimeout(15000);fc.setReadTimeout(30000);if(fc.getResponseCode()!=200)continue;StringBuilder data=new StringBuilder();try(BufferedReader r=new BufferedReader(new InputStreamReader(fc.getInputStream()))){String line;while((line=r.readLine())!=null)data.append(line);}fc.disconnect();JSONArray arr=new JSONArray(data.toString());String file=path.substring(path.lastIndexOf('/')+1);int price=3;String[] parts=file.replace(".json","").split("_");if(parts.length>1)try{price=Integer.parseInt(parts[parts.length-1]);}catch(Exception ignored){}String category=parts[0];for(int j=0;j<arr.length();j++){Object o=arr.get(j);if(o instanceof String){String n=(String)o;all.add(new Item(n,category,price));}else if(o instanceof JSONObject){JSONObject obj=(JSONObject)o;String n=obj.optString("number","");if(!n.isEmpty())all.add(new Item(n,category,obj.optInt("price",price)));}}}
-        loaded=true;runOnUiThread(()->{status.setText("Baza yükləndi: "+all.size()+" nömrə. Mövcudluq rəsmi saytda ayrıca təsdiqlənməlidir.");search();});
-    }catch(Exception ex){runOnUiThread(()->status.setText("Baza yüklənmədi: "+ex.getMessage()+" Nömrələrin mövcudluğu təsdiqlənmir."));}}).start(); }
-    private void search(){ if(results==null)return;results.removeAllViews();String q=query.getText().toString().replaceAll("\\D","");if(q.length()<2){return;}if(!loaded){return;}int shown=0;for(Item it:all){if(sold.contains(it.number))continue;String digits=it.number.replaceAll("\\D","");boolean match=composition?containsDigits(digits,q):digits.contains(q);if(match){LinearLayout row=new LinearLayout(this);row.setOrientation(1);row.setPadding(dp(12),dp(10),dp(12),dp(10));row.setBackgroundColor(Color.WHITE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(7);results.addView(row,lp);TextView n=text(it.number,19,Color.BLACK,true);row.addView(n);row.addView(text(it.category+"  •  "+it.price+" AZN",13,Color.DKGRAY,false));Button check=new Button(this);check.setText("Bakcell-də yoxla");row.addView(check);check.setOnClickListener(v->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://bakcell.com/number-sale?tab=esim"))));shown++;if(shown>=100)break;}}if(shown==0)results.addView(text("Uyğun nömrə tapılmadı.",14,Color.GRAY,false));else status.setText("Tapılan nəticə: "+shown+" (ilk 100 göstərilir). Rəsmi mövcudluq təsdiqi deyil."); }
-    private boolean containsDigits(String number,String q){int[] have=new int[10],need=new int[10];for(char c:number.toCharArray())if(Character.isDigit(c))have[c-'0']++;for(char c:q.toCharArray())need[c-'0']++;for(int i=0;i<10;i++)if(need[i]>have[i])return false;return true;}
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        sold.addAll(getPreferences(0).getStringSet("sold_numbers", new HashSet<String>()));
+        buildUi();
+        loadDatabase();
+    }
+
+    private int dp(float v) { return (int)(v * getResources().getDisplayMetrics().density + .5f); }
+    private TextView label(String s, int size, int color, boolean bold) {
+        TextView t = new TextView(this); t.setText(s); t.setTextSize(size); t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
+    }
+    private GradientDrawable shape(int color, int radius, int stroke) {
+        GradientDrawable d = new GradientDrawable(); d.setColor(color); d.setCornerRadius(dp(radius));
+        if (stroke != 0) d.setStroke(dp(1), stroke); return d;
+    }
+    private LinearLayout.LayoutParams lp(int w, int h, int top) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(w,h); p.topMargin=dp(top); return p;
+    }
+    private void buildUi() {
+        scroll = new ScrollView(this); scroll.setFillViewport(true); scroll.setBackgroundColor(BG);
+        LinearLayout root = new LinearLayout(this); root.setOrientation(1); root.setPadding(dp(18),dp(24),dp(18),dp(24));
+        scroll.addView(root); setContentView(scroll);
+
+        LinearLayout hero = new LinearLayout(this); hero.setOrientation(1); hero.setPadding(dp(18),dp(18),dp(18),dp(18));
+        hero.setBackground(shape(Color.WHITE,18,Color.rgb(235,237,241))); root.addView(hero);
+        TextView brand = label("BAKCELL",25,RED,true); hero.addView(brand);
+        hero.addView(label("NUMBER FINDER",12,Color.DKGRAY,true), lp(-1,-2,2));
+        hero.addView(label("İstədiyin nömrə kombinasiyasını tap",15,INK,false),lp(-1,-2,10));
+        status = label("Baza ilə əlaqə yaradılır…",12,Color.GRAY,false); hero.addView(status,lp(-1,-2,8));
+
+        query = new EditText(this); query.setSingleLine(true); query.setTextSize(18); query.setTextColor(INK);
+        query.setHint("Məsələn: 310 və ya 22"); query.setInputType(2); query.setPadding(dp(14),0,dp(14),0);
+        query.setBackground(shape(Color.WHITE,14,Color.rgb(220,224,230))); root.addView(query,lp(-1,dp(54),16));
+
+        composition = new CheckBox(this); composition.setText("Kompozisiya: rəqəmlərin yeri vacib deyil");
+        composition.setTextColor(INK); root.addView(composition,lp(-1,-2,5));
+        composition.setOnCheckedChangeListener((b,v)->applySearch());
+
+        LinearLayout controls = new LinearLayout(this); controls.setGravity(Gravity.CENTER_VERTICAL);
+        controls.addView(label("Sıralama",13,Color.DKGRAY,true));
+        sortSpinner = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
+            new String[]{"Əvvəl ucuz","Əvvəl bahalı","Nömrəyə görə"});
+        sortSpinner.setAdapter(adapter); controls.addView(sortSpinner,new LinearLayout.LayoutParams(0,dp(48),1));
+        root.addView(controls,lp(-1,-2,8)); sortSpinner.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+            public void onNothingSelected(android.widget.AdapterView<?> p){}
+            public void onItemSelected(android.widget.AdapterView<?> p,View v,int pos,long id){ if(loaded) applySearch(); }
+        });
+
+        count = label("Axtarış üçün ən azı 2 rəqəm daxil et",13,Color.GRAY,false); root.addView(count,lp(-1,-2,8));
+        resultList = new LinearLayout(this); resultList.setOrientation(1); root.addView(resultList,lp(-1,-2,10));
+        scroll.setOnScrollChangeListener((View v,int sx,int sy,int ox,int oy)->{
+            View child=scroll.getChildAt(0);
+            if(child!=null && sy+scroll.getHeight()>=child.getHeight()-dp(260)) renderNext();
+        });
+
+        Button refresh = new Button(this); refresh.setText("Baz axtarışını yenilə".replace("Baz a","Baza "));
+        root.addView(refresh,lp(-1,-2,14)); refresh.setOnClickListener(v->loadDatabase());
+        Button official = new Button(this); official.setText("Bakcell rəsmi səhifəsində yoxla");
+        root.addView(official,lp(-1,-2,4)); official.setOnClickListener(v->openBakcell());
+        TextView note=label("Qeyd: nəticələr bazadakı nömrələrdir. Satışda olması Bakcell-in rəsmi səhifəsində ayrıca təsdiqlənməlidir.",12,Color.GRAY,false);
+        root.addView(note,lp(-1,-2,8));
+
+        query.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int st,int c,int a){}
+            public void onTextChanged(CharSequence s,int st,int before,int c){applySearch();}
+            public void afterTextChanged(Editable e){}
+        });
+    }
+
+    private void loadDatabase() {
+        if (loading) return; loading=true; loaded=false;
+        status.setText("GitHub JSON bazası yüklənir…"); resultList.removeAllViews(); database.clear(); seen.clear();
+        worker.execute(()->{
+            try {
+                JSONObject tree = new JSONObject(readUrl(TREE_URL));
+                JSONArray entries = tree.getJSONArray("tree");
+                ArrayList<String> paths = new ArrayList<>();
+                for(int i=0;i<entries.length();i++){
+                    JSONObject e=entries.getJSONObject(i); String p=e.optString("path","");
+                    if(p.startsWith("Number/") && p.toLowerCase(Locale.ROOT).endsWith(".json") && !p.toLowerCase(Locale.ROOT).contains("dublikat")) paths.add(p);
+                }
+                Collections.sort(paths);
+                for(String path:paths) {
+                    try {
+                        JSONArray arr = new JSONArray(readUrl("https://raw.githubusercontent.com/Eminlist/Bakcell/main/"+path));
+                        String file=path.substring(path.lastIndexOf('/')+1).replace(".json","");
+                        String[] parts=file.split("_"); String category=parts[0]; int price=3;
+                        if(!category.equalsIgnoreCase("Simple") && parts.length>1) {
+                            try { price=Integer.parseInt(parts[parts.length-1].replaceAll("[^0-9]","")); } catch(Exception ignored){}
+                        }
+                        collectJson(arr,category,price);
+                    } catch(Exception ignored) { }
+                }
+                loaded=true;
+                runOnUiThread(()->{loading=false;status.setText("Baza yükləndi · "+database.size()+" unikal nömrə");applySearch();});
+            } catch(Exception ex) {
+                runOnUiThread(()->{loading=false;status.setText("Baza yüklənmədi: "+safeMessage(ex)+" · İnterneti və Bakcell repozitoriyasının açıq olduğunu yoxla.");});
+            }
+        });
+    }
+
+    private void collectJson(JSONArray arr,String category,int price) {
+        for(int i=0;i<arr.length();i++) {
+            Object value=arr.opt(i);
+            if(value instanceof String) addNumber((String)value,category,price);
+            else if(value instanceof JSONObject) {
+                JSONObject o=(JSONObject)value;
+                String n=o.optString("number",o.optString("phone",o.optString("msisdn","")));
+                if(!n.isEmpty()) addNumber(n,o.optString("category",category),o.optInt("price",price));
+                else {
+                    JSONArray nested=o.optJSONArray("numbers");
+                    if(nested!=null) collectJson(nested,category,price);
+                }
+            }
+        }
+    }
+    private void addNumber(String n,String category,int price) {
+        String d=digits(n); if(d.length()<5 || !seen.add(d)) return;
+        database.add(new Item(n,category,price));
+    }
+    private String readUrl(String address) throws Exception {
+        HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();
+        c.setConnectTimeout(18000); c.setReadTimeout(30000); c.setRequestProperty("User-Agent","BakcellNumberFinder/1.0");
+        c.setRequestProperty("Accept","application/vnd.github+json, application/json");
+        int code=c.getResponseCode(); InputStream in=code>=200&&code<300?c.getInputStream():c.getErrorStream();
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try(InputStream stream=in){byte[] b=new byte[8192];int n;while((n=stream.read(b))!=-1)out.write(b,0,n);}
+        c.disconnect(); if(code<200||code>=300)throw new IOException("HTTP "+code);
+        return out.toString("UTF-8");
+    }
+    private static String digits(String s){return s==null?"":s.replaceAll("\\D","");}
+    private String safeMessage(Exception e){String m=e.getMessage();return m==null?"naməlum xəta":m;}
+
+    private void applySearch() {
+        if(resultList==null)return;
+        resultList.removeAllViews(); filtered.clear(); rendered=0;
+        String q=digits(query.getText().toString());
+        if(q.length()<2){count.setText("Axtarış üçün ən azı 2 rəqəm daxil et");return;}
+        if(!loaded){count.setText("Baza hələ yüklənməyib");return;}
+        boolean comp=composition.isChecked();
+        for(Item it:database) {
+            if(sold.contains(it.key))continue;
+            boolean match=comp?containsDigits(it.key,q):it.key.contains(q);
+            if(match)filtered.add(it);
+        }
+        int sort=sortSpinner.getSelectedItemPosition();
+        if(sort==0)Collections.sort(filtered,(a,b)->Integer.compare(a.price,b.price));
+        else if(sort==1)Collections.sort(filtered,(a,b)->Integer.compare(b.price,a.price));
+        else Collections.sort(filtered,(a,b)->a.number.compareTo(b.number));
+        count.setText("Tapıldı: "+filtered.size()+" · Nəticələr hissə-hissə göstərilir");
+        renderNext();
+    }
+    private boolean containsDigits(String number,String q) {
+        int[] have=new int[10],need=new int[10];
+        for(char c:number.toCharArray())have[c-'0']++;
+        for(char c:q.toCharArray())need[c-'0']++;
+        for(int i=0;i<10;i++)if(need[i]>have[i])return false;
+        return true;
+    }
+    private void renderNext() {
+        if(rendered>=filtered.size())return;
+        int end=Math.min(rendered+40,filtered.size());
+        while(rendered<end) addRow(filtered.get(rendered++));
+    }
+    private void addRow(Item item) {
+        LinearLayout card=new LinearLayout(this);card.setOrientation(1);card.setPadding(dp(14),dp(12),dp(14),dp(10));
+        card.setBackground(shape(Color.WHITE,14,Color.rgb(232,234,238)));
+        LinearLayout.LayoutParams cp=lp(-1,-2,7);resultList.addView(card,cp);
+        TextView num=label(item.number,20,INK,true);card.addView(num);
+        card.addView(label(item.category+"  ·  "+item.price+" AZN",13,Color.DKGRAY,false),lp(-1,-2,3));
+        LinearLayout actions=new LinearLayout(this);actions.setGravity(Gravity.CENTER_VERTICAL);card.addView(actions,lp(-1,-2,5));
+        Button check=new Button(this);check.setText("Bakcell-də yoxla");actions.addView(check,new LinearLayout.LayoutParams(0,dp(46),1));
+        check.setOnClickListener(v->openBakcell());
+        Button mark=new Button(this);mark.setText("Alınıb");actions.addView(mark,new LinearLayout.LayoutParams(0,dp(46),1));
+        mark.setOnClickListener(v->{
+            new android.app.AlertDialog.Builder(this).setTitle("Nömrə alınıb?")
+                .setMessage(item.number+" nömrəsini bu telefondakı siyahıdan gizlətmək istəyirsən?")
+                .setNegativeButton("Ləğv et",null).setPositiveButton("Təsdiqlə",(d,w)->{
+                    sold.add(item.key);getPreferences(0).edit().putStringSet("sold_numbers",new HashSet<>(sold)).apply();
+                    applySearch();status.setText("Nömrə bu cihazda satılmış kimi işarələndi. GitHub bazası dəyişdirilmədi.");
+                }).show();
+        });
+    }
+    private void openBakcell() {
+        try {startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(BAKCELL_URL)));}
+        catch(Exception e){Toast.makeText(this,"Brauzer açıla bilmədi",Toast.LENGTH_SHORT).show();}
+    }
+    @Override protected void onDestroy(){super.onDestroy();worker.shutdownNow();}
 }
