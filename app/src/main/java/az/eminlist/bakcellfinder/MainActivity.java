@@ -90,9 +90,9 @@ public class MainActivity extends Activity {
         hero.addView(brandRow);
         hero.addView(label("NUMBER FINDER",12,Color.DKGRAY,true), lp(-1,-2,2));
         hero.addView(label("İstədiyin nömrə kombinasiyasını tap",15,INK,false),lp(-1,-2,10));
-        tokenInput = new EditText(this); tokenInput.setSingleLine(true); tokenInput.setTextSize(13); tokenInput.setHint("GitHub token (fine-grained)"); tokenInput.setInputType(129); tokenInput.setText(getSavedToken()); hero.addView(tokenInput,lp(-1,dp(48),12));
+        tokenInput = new EditText(this); tokenInput.setSingleLine(true); tokenInput.setTextSize(13); tokenInput.setHint("GitHub token (yalnız limit üçün, vacib deyil)"); tokenInput.setInputType(129); tokenInput.setText(getSavedToken()); hero.addView(tokenInput,lp(-1,dp(48),12));
         Button saveToken = new Button(this); saveToken.setText("GitHub girişini yadda saxla"); hero.addView(saveToken,lp(-1,-2,4));
-        saveToken.setOnClickListener(v->{ String t=tokenInput.getText().toString().trim(); if(t.isEmpty()){Toast.makeText(this,"GitHub token daxil et",Toast.LENGTH_SHORT).show();return;} try{saveTokenSecurely(t);Toast.makeText(this,"Token bu cihazda şifrələnərək saxlanıldı",Toast.LENGTH_LONG).show();loadDatabase();}catch(Exception e){Toast.makeText(this,"Token yadda saxlanmadı: "+e.getMessage(),Toast.LENGTH_LONG).show();} });
+        saveToken.setOnClickListener(v->{ String t=tokenInput.getText().toString().trim(); if(t.isEmpty()){getPreferences(0).edit().remove("github_token_enc").apply();Toast.makeText(this,"Token silindi. Açıq GitHub bazası tokensiz oxunacaq.",Toast.LENGTH_SHORT).show();loadDatabase();return;} try{saveTokenSecurely(t);Toast.makeText(this,"Token bu cihazda şifrələnərək saxlanıldı",Toast.LENGTH_LONG).show();loadDatabase();}catch(Exception e){Toast.makeText(this,"Token yadda saxlanmadı: "+e.getMessage(),Toast.LENGTH_LONG).show();} });
         status = label("Baza ilə əlaqə yaradılır…",12,Color.GRAY,false); hero.addView(status,lp(-1,-2,8));
 
         query = new EditText(this); query.setSingleLine(true); query.setTextSize(18); query.setTextColor(INK);
@@ -212,11 +212,11 @@ public class MainActivity extends Activity {
 
     private void loadDatabase() {
         if (loading) return; loading=true; loaded=false;
-        status.setText("GitHub JSON bazası yüklənir…"); resultList.removeAllViews(); database.clear(); seen.clear();
+        status.setText("GitHub JSON bazası yüklənir (böyük fayllar dəstəklənir)…"); resultList.removeAllViews(); database.clear(); seen.clear();
         worker.execute(()->{
             try {
                 String token=getSavedToken();
-                if(token.isEmpty()) throw new IOException("Şəxsi Bakcell bazasına giriş üçün GitHub token daxil et.");
+                // Both repositories are public; a token is optional and only increases GitHub API rate limits.
                 JSONObject tree = new JSONObject(readUrl(TREE_URL,token));
                 JSONArray entries = tree.getJSONArray("tree");
                 ArrayList<JSONObject> files = new ArrayList<>();
@@ -249,11 +249,11 @@ public class MainActivity extends Activity {
                         // Continue loading other categories if one file is malformed or unavailable.
                     }
                 }
-                if(readableFiles==0) throw new IOException("Heç bir JSON faylı oxunmadı. GitHub token icazəsini yoxla.");
+                if(readableFiles==0) throw new IOException("Heç bir JSON faylı oxunmadı. İnterneti və GitHub API limitini yoxla.");
                 loaded=true;
                 runOnUiThread(()->{loading=false;status.setText("Baza yükləndi · "+database.size()+" unikal nömrə");applySearch();});
             } catch(Exception ex) {
-                runOnUiThread(()->{loading=false;status.setText("Baza yüklənmədi: "+safeMessage(ex)+" · İnterneti və GitHub giriş icazəsini yoxla.");});
+                runOnUiThread(()->{loading=false;status.setText("Baza yüklənmədi: "+safeMessage(ex)+" · İnterneti və GitHub API limitini yoxla.");});
             }
         });
     }
