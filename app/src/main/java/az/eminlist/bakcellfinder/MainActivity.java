@@ -219,17 +219,24 @@ public class MainActivity extends Activity {
                 if(token.isEmpty()) throw new IOException("Şəxsi Bakcell bazasına giriş üçün GitHub token daxil et.");
                 JSONObject tree = new JSONObject(readUrl(TREE_URL,token));
                 JSONArray entries = tree.getJSONArray("tree");
-                ArrayList<String> paths = new ArrayList<>();
+                ArrayList<JSONObject> files = new ArrayList<>();
                 for(int i=0;i<entries.length();i++){
                     JSONObject e=entries.getJSONObject(i); String p=e.optString("path","");
-                    if(p.startsWith("Number/") && p.toLowerCase(Locale.ROOT).endsWith(".json") && !p.toLowerCase(Locale.ROOT).contains("dublikat")) paths.add(p);
+                    if(p.startsWith("Number/") && p.toLowerCase(Locale.ROOT).endsWith(".json") && !p.toLowerCase(Locale.ROOT).contains("dublikat")) files.add(e);
                 }
-                Collections.sort(paths);
-                for(String path:paths) {
+                Collections.sort(files,(a,b)->a.optString("path","").compareTo(b.optString("path","")));
+                int readableFiles=0;
+                for(JSONObject entry:files) {
+                    String path=entry.optString("path","");
+                    String blobSha=entry.optString("sha","");
                     try {
-                        String contentUrl="https://api.github.com/repos/Eminlist/Bakcell/contents/"+Uri.encode(path,"/")+"?ref=main";
-                        JSONObject fileJson=new JSONObject(readUrl(contentUrl,token));
-                        String decoded=new String(Base64.decode(fileJson.getString("content").replaceAll("\\s",""),Base64.DEFAULT),"UTF-8");
+                        if(blobSha.isEmpty()) continue;
+                        // Contents API omits the content field for files larger than 1 MB.
+                        // Git Blobs API returns base64 content for these multi-megabyte JSON files.
+                        String blobUrl="https://api.github.com/repos/Eminlist/Bakcell/git/blobs/"+blobSha;
+                        JSONObject blob=new JSONObject(readUrl(blobUrl,token));
+                        String encoded=blob.getString("content").replaceAll("\\s","");
+                        String decoded=new String(Base64.decode(encoded,Base64.DEFAULT),"UTF-8");
                         JSONArray arr = new JSONArray(decoded);
                         String file=path.substring(path.lastIndexOf('/')+1).replace(".json","");
                         String[] parts=file.split("_"); String category=parts[0]; int price=3;
@@ -237,8 +244,12 @@ public class MainActivity extends Activity {
                             try { price=Integer.parseInt(parts[parts.length-1].replaceAll("[^0-9]","")); } catch(Exception ignored){}
                         }
                         collectJson(arr,category,price);
-                    } catch(Exception ignored) { }
+                        readableFiles++;
+                    } catch(Exception fileError) {
+                        // Continue loading other categories if one file is malformed or unavailable.
+                    }
                 }
+                if(readableFiles==0) throw new IOException("Heç bir JSON faylı oxunmadı. GitHub token icazəsini yoxla.");
                 loaded=true;
                 runOnUiThread(()->{loading=false;status.setText("Baza yükləndi · "+database.size()+" unikal nömrə");applySearch();});
             } catch(Exception ex) {
