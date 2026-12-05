@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
         sold.addAll(getPreferences(0).getStringSet("sold_numbers", new HashSet<String>()));
         buildUi();
         loadDatabase();
+        checkForUpdates();
     }
 
     private int dp(float v) { return (int)(v * getResources().getDisplayMetrics().density + .5f); }
@@ -128,6 +129,81 @@ public class MainActivity extends Activity {
             public void onTextChanged(CharSequence s,int st,int before,int c){applySearch();}
             public void afterTextChanged(Editable e){}
         });
+    }
+
+
+    private void checkForUpdates() {
+        worker.execute(() -> {
+            HttpURLConnection connection = null;
+            try {
+                URL url = new URL("https://api.github.com/repos/Eminlist/ChatGPT/releases/tags/latest");
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(12000);
+                connection.setReadTimeout(15000);
+                connection.setRequestProperty("User-Agent", "BakcellNumberFinder/1.0");
+                connection.setRequestProperty("Accept", "application/vnd.github+json");
+                int code = connection.getResponseCode();
+                if (code == 404) return;
+                if (code < 200 || code >= 300) return;
+                ByteArrayOutputStream output = new ByteArrayOutputStream();
+                try (InputStream input = connection.getInputStream()) {
+                    byte[] buffer = new byte[4096];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                }
+                JSONObject release = new JSONObject(output.toString("UTF-8"));
+                String tag = release.optString("tag_name", "");
+                String latestVersion = tag.startsWith("v") ? tag.substring(1) : tag;
+                String downloadUrl = "";
+                JSONArray assets = release.optJSONArray("assets");
+                if (assets != null) {
+                    for (int i = 0; i < assets.length(); i++) {
+                        JSONObject asset = assets.getJSONObject(i);
+                        if ("Bakcell-Number-Finder.apk".equals(asset.optString("name"))) {
+                            downloadUrl = asset.optString("browser_download_url", "");
+                            break;
+                        }
+                    }
+                }
+                if (latestVersion.isEmpty() || downloadUrl.isEmpty()) return;
+                String installedVersion = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+                if (compareVersions(latestVersion, installedVersion) <= 0) return;
+                String lastPrompted = getPreferences(0).getString("last_update_prompt", "");
+                if (latestVersion.equals(lastPrompted)) return;
+                final String versionToInstall = latestVersion;
+                final String apkUrl = downloadUrl;
+                runOnUiThread(() -> new android.app.AlertDialog.Builder(this)
+                    .setTitle("Yeni versiya mövcuddur")
+                    .setMessage("Bakcell Nömrə Axtarışının yeni versiyası (" + versionToInstall + ") yayımlanıb. APK-nı endirmək istəyirsən?")
+                    .setNegativeButton("Sonra", (dialog, which) ->
+                        getPreferences(0).edit().putString("last_update_prompt", versionToInstall).apply())
+                    .setPositiveButton("APK-nı endir", (dialog, which) -> {
+                        getPreferences(0).edit().putString("last_update_prompt", versionToInstall).apply();
+                        try {
+                            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)));
+                        } catch (Exception e) {
+                            Toast.makeText(this, "Endirmə səhifəsi açıla bilmədi", Toast.LENGTH_LONG).show();
+                        }
+                    }).show());
+            } catch (Exception ignored) {
+                // Update checks must never interrupt normal app use.
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
+    }
+
+    private int compareVersions(String first, String second) {
+        try {
+            String[] a = first.split("\\.");
+            String[] b = (second == null ? "0" : second).split("\\.");
+            for (int i = 0; i < Math.max(a.length, b.length); i++) {
+                int x = i < a.length ? Integer.parseInt(a[i].replaceAll("[^0-9].*$", "")) : 0;
+                int y = i < b.length ? Integer.parseInt(b[i].replaceAll("[^0-9].*$", "")) : 0;
+                if (x != y) return Integer.compare(x, y);
+            }
+        } catch (Exception ignored) { }
+        return first.compareTo(second == null ? "" : second);
     }
 
     private void loadDatabase() {
